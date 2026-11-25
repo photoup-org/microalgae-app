@@ -8,6 +8,7 @@ import { ExperimentStatus } from "@prisma/client";
 import { updateExperimentAction, deleteExperimentAction } from "@/actions/experiments";
 import { getExperimentExportDataAction } from "@/actions/export";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { useDiscardGuard } from "@/hooks/useDiscardGuard";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -53,6 +54,10 @@ export function ExperimentActionsMenu({
     const [draftName, setDraftName] = useState(name);
     const [draftInterval, setDraftInterval] = useState(dbInterval);
     const [exporting, setExporting] = useState(false);
+    const editGuard = useDiscardGuard({
+        dirty: draftName !== name || draftInterval !== dbInterval,
+        setOpen: setEditOpen,
+    });
     const [pending, startTransition] = useTransition();
     const router = useRouter();
 
@@ -150,8 +155,8 @@ export function ExperimentActionsMenu({
                 </DropdownMenuContent>
             </DropdownMenu>
 
-            <Dialog open={editOpen} onOpenChange={setEditOpen}>
-                <DialogContent>
+            <Dialog open={editOpen} onOpenChange={editGuard.onOpenChange}>
+                <DialogContent onInteractOutside={editGuard.onInteractOutside}>
                     <DialogHeader>
                         <DialogTitle>Editar experiência</DialogTitle>
                     </DialogHeader>
@@ -187,7 +192,7 @@ export function ExperimentActionsMenu({
                     </div>
 
                     <DialogFooter>
-                        <Button variant="outline" onClick={() => setEditOpen(false)} disabled={pending}>
+                        <Button variant="outline" onClick={() => editGuard.onOpenChange(false)} disabled={pending}>
                             Cancelar
                         </Button>
                         <Button onClick={save} disabled={pending || !draftName.trim()}>
@@ -195,6 +200,7 @@ export function ExperimentActionsMenu({
                         </Button>
                     </DialogFooter>
                 </DialogContent>
+                {editGuard.confirm}
             </Dialog>
 
             <ConfirmDialog

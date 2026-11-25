@@ -4,6 +4,8 @@ import { ChevronLeft, Plus } from "lucide-react";
 import { prisma } from "@/lib/core/prisma";
 import { AppShell } from "@/components/AppShell";
 import { ProjectCardMenu } from "@/components/ProjectCardMenu";
+import { NewExperimentDialog } from "@/components/NewExperimentDialog";
+import { getExperimentProjectOptions } from "@/lib/experiment-project-options";
 import { ExperimentActionsMenu } from "@/components/ExperimentActionsMenu";
 import { DeviceStatusBadge } from "@/components/DeviceStatusBadge";
 import { ExperimentStatusBadge } from "@/components/ExperimentStatusBadge";
@@ -24,6 +26,7 @@ export default async function ProjectPage({ params }: PageProps<"/projects/[id]"
         },
     });
     if (!project) notFound();
+    const experimentProjects = await getExperimentProjectOptions(project.id);
 
     return (
         <AppShell>
@@ -89,12 +92,12 @@ export default async function ProjectPage({ params }: PageProps<"/projects/[id]"
                 <Card>
                     <CardHeader className="flex flex-row items-center justify-between">
                         <CardTitle className="text-base">Experiências</CardTitle>
-                        <Button size="sm" asChild disabled={project.devices.length === 0}>
-                            <Link href={`/projects/${project.id}/experiments/new`}>
+                        <NewExperimentDialog projects={experimentProjects} fixedProject>
+                            <Button size="sm" disabled={project.devices.length === 0}>
                                 <Plus className="size-4" aria-hidden />
                                 Nova experiência
-                            </Link>
-                        </Button>
+                            </Button>
+                        </NewExperimentDialog>
                     </CardHeader>
                     <CardContent>
                         {project.experiments.length === 0 ? (

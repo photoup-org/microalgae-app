@@ -302,3 +302,40 @@ export async function checkFirmwareUpdatesAction(): Promise<ActionResult> {
 
     return { success: true };
 }
+
+/**
+ * Asks the edge worker to check for a release and update this one node now.
+ *
+ * Refused here while the reactor is in a RUNNING experiment: the node reboots to
+ * apply the update, which drops readings and valve control mid-run. The worker
+ * enforces the same rule (ota_dispatcher.update_device_now); this check is what
+ * lets the operator see why instead of the request silently doing nothing.
+ */
+export async function updateDeviceFirmwareAction(deviceId: string): Promise<ActionResult> {
+    try {
+        await requireUser();
+    } catch {
+        return { success: false, error: "Não autenticado." };
+    }
+
+    const device = await prisma.device.findFirst({
+        where: deviceWhere(deviceId),
+        select: {
+            serialNumber: true,
+            experiments: { where: { status: ExperimentStatus.RUNNING }, select: { id: true } },
+        },
+    });
+    if (!device) return { success: false, error: "Dispositivo não encontrado." };
+    if (device.experiments.length > 0) {
+        return { success: false, error: "Termine ou pause a experiência deste reator antes de atualizar o firmware." };
+    }
+
+    try {
+        await publishMQTTMessage(`cmd/devices/${device.serialNumber}/ota`, {});
+    } catch (error) {
+        console.error("[updateDeviceFirmware] Publish failed:", error);
+        return { success: false, error: "Não foi possível contactar o servidor local." };
+    }
+
+    return { success: true };
+}

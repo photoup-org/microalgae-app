@@ -5,13 +5,17 @@ import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@
 import { Badge } from "@/components/ui/badge";
 import { DeviceStatusBadge } from "@/components/DeviceStatusBadge";
 import { FirmwareCheckButton } from "@/components/FirmwareCheckButton";
+import { DeviceRowMenu } from "@/components/DeviceRowMenu";
 
 export const dynamic = "force-dynamic";
 
 export default async function DevicesPage() {
     const devices = await prisma.device.findMany({
         where: { departmentId: process.env.DEPARTMENT_ID },
-        include: { projects: { orderBy: { name: "asc" } } },
+        include: {
+            projects: { orderBy: { name: "asc" } },
+            experiments: { where: { status: "RUNNING" }, select: { id: true } },
+        },
         orderBy: { createdAt: "desc" },
     });
 
@@ -44,6 +48,9 @@ export default async function DevicesPage() {
                                 <TableHead>Firmware</TableHead>
                                 <TableHead>Projeto</TableHead>
                                 <TableHead>Canais</TableHead>
+                                <TableHead className="w-px">
+                                    <span className="sr-only">Ações</span>
+                                </TableHead>
                             </TableRow>
                         </TableHeader>
                         <TableBody>
@@ -101,6 +108,15 @@ export default async function DevicesPage() {
                                                     <Badge key={s} variant="outline" className="text-xs">{s}</Badge>
                                                 ))}
                                             </div>
+                                        </TableCell>
+                                        <TableCell>
+                                            <DeviceRowMenu
+                                                device={{
+                                                    id: device.id,
+                                                    name: device.name ?? device.serialNumber,
+                                                    running: device.experiments.length > 0,
+                                                }}
+                                            />
                                         </TableCell>
                                     </TableRow>
                                 );

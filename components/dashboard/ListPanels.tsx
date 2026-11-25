@@ -5,6 +5,7 @@ import { LEVEL_LABEL } from "@/lib/log-levels";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { AcknowledgeButton } from "@/components/AcknowledgeButton";
 import { ExperimentStatusBadge } from "@/components/ExperimentStatusBadge";
+import { CalibrationLauncher } from "@/components/CalibrationLauncher";
 
 /*
  * The dashboard's server-rendered list panels. Each one shows the top few rows of
@@ -72,7 +73,18 @@ export function CalibrationPanel({
     rows,
 }: {
     /** daysLeft is computed by the caller: a component reading the clock during render is impure. */
-    rows: { key: string; deviceId: string; deviceName: string; channel: string; daysLeft: number | null; calibrated: boolean }[];
+    rows: {
+        key: string;
+        deviceId: string;
+        serialNumber: string;
+        metric: string;
+        deviceName: string;
+        channel: string;
+        daysLeft: number | null;
+        calibrated: boolean;
+        /** Set while the reactor is in a RUNNING experiment. */
+        lockedReason?: string;
+    }[];
 }) {
     return (
         <Card className="h-full">
@@ -94,17 +106,20 @@ export function CalibrationPanel({
                                   : `${days} d restantes`;
                         const tone = !row.calibrated || (days !== null && days < 0) ? "text-danger" : days !== null && days <= 14 ? "text-warning" : "text-muted-foreground";
                         return (
-                            <Link
+                            <CalibrationLauncher
                                 key={row.key}
-                                href={`/devices/${row.deviceId}`}
-                                className="-mx-2 flex items-center justify-between gap-3 rounded-md px-2 py-1.5 text-sm hover:bg-accent"
+                                deviceId={row.deviceId}
+                                serialNumber={row.serialNumber}
+                                metric={row.metric}
+                                lockedReason={row.lockedReason}
+                                className="-mx-2 flex w-[calc(100%+1rem)] items-center justify-between gap-3 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
                             >
                                 <span className="min-w-0 truncate">
                                     {row.channel}
                                     <span className="text-muted-foreground"> em {row.deviceName}</span>
                                 </span>
                                 <span className={cn("tabular shrink-0 text-xs font-medium", tone)}>{text}</span>
-                            </Link>
+                            </CalibrationLauncher>
                         );
                     })
                 )}
@@ -115,15 +130,21 @@ export function CalibrationPanel({
 
 export function RecentExperimentsPanel({
     experiments,
+    newExperiment,
 }: {
     experiments: { id: string; projectId: string; name: string; projectName: string; status: ExperimentStatus; startedAt: Date | null }[];
+    /** The "Nova experiência" control, shown in the empty state. */
+    newExperiment?: React.ReactNode;
 }) {
     return (
         <Card className="h-full">
             <PanelHeader title="Experiências recentes" href="/projects" linkText="Projetos" />
             <CardContent className="space-y-1">
                 {experiments.length === 0 ? (
-                    <p className="text-sm text-muted-foreground">Ainda não há experiências. Crie uma a partir de um projeto.</p>
+                    <div className="space-y-3">
+                        <p className="text-sm text-muted-foreground">Ainda não há experiências.</p>
+                        {newExperiment}
+                    </div>
                 ) : (
                     experiments.map((exp) => (
                         <Link

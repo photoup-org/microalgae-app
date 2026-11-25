@@ -1,11 +1,19 @@
 import { ExperimentStatus, LogLevel } from "@prisma/client";
+import { Plus } from "lucide-react";
 import { prisma } from "@/lib/core/prisma";
+import { getDeviceTelemetry } from "@/lib/db/influx";
+import { experimentQueryWindow } from "@/lib/experiment-window";
+import { getExperimentProjectOptions } from "@/lib/experiment-project-options";
+import type { SensorReading } from "@/lib/types";
 import { getCalibrationRows } from "@/lib/calibration-rows";
 import { REACTOR_SCHEMA, calibratedMetrics } from "@/lib/reactor-schema";
 import { AppShell } from "@/components/AppShell";
 import { Card, CardContent } from "@/components/ui/card";
 import { LogsWidget } from "@/components/LogsWidget";
-import { ReactorPanel, type ReactorPanelProps } from "@/components/ReactorPanel";
+import { ReactorPanel, CALIBRATION_LOCKED, type ReactorPanelProps } from "@/components/ReactorPanel";
+import { NewExperimentDialog } from "@/components/NewExperimentDialog";
+import { Button } from "@/components/ui/button";
+import { RunBand, type RunBandProps } from "@/components/dashboard/RunBand";
 import type { ValveControl } from "@/components/ValvePanel";
 import { StatusStrip } from "@/components/dashboard/StatusStrip";
 import { LiveTrendPanel } from "@/components/dashboard/LiveTrendPanel";
@@ -38,7 +46,7 @@ export default async function DashboardPage() {
         acknowledgedAt: null,
     };
 
-    const [projects, devices, activeRuns, recentLogs, alertCounts, openIncidents, openIncidentCount, recentExperiments] =
+    const [projects, devices, activeRuns, recentLogs, alertCounts, openIncidents, openIncidentCount, recentExperiments, experimentProjects, openRunAlerts] =
         await Promise.all([
             prisma.project.findMany({
                 where: { departmentId },
@@ -61,11 +69,15 @@ export default async function DashboardPage() {
                     name: true,
                     status: true,
                     projectId: true,
+                    startDate: true,
+                    endDate: true,
+                    settings: true,
                     accumulatedSeconds: true,
                     lastRunAt: true,
                     project: { select: { name: true } },
                     devices: { select: { id: true } },
                 },
+                orderBy: { startDate: "asc" },
             }),
             prisma.systemLog.findMany({
                 where: { departmentId, level: { in: [LogLevel.INFO, LogLevel.WARN, LogLevel.ERROR] } },
@@ -87,6 +99,8 @@ export default async function DashboardPage() {
                 take: 5,
                 select: { id: true, name: true, status: true, projectId: true, startDate: true, project: { select: { name: true } } },
             }),
+            getExperimentProjectOptions(),
+            prisma.systemLog.groupBy({ by: ["experimentId"], where: openIncidentWhere, _count: true }),
         ]);
 
     // Per channel, not Device.calibrationDueDate: that column cannot tell pH from
@@ -104,10 +118,11 @@ export default async function DashboardPage() {
         for (const row of calibrationRows.filter((r) => r.deviceId === device.id)) {
             const label = metricLabel(row.metric);
             if (!row.calibratedAt) {
-                attention.push({ kind: "calibration", text: `${label} nunca foi calibrado` });
+                attention.push({ kind: "calibration", metric: row.metric, text: `${label} nunca foi calibrado` });
             } else if (row.validUntil && new Date(row.validUntil) < now) {
                 attention.push({
                     kind: "calibration",
+                    metric: row.metric,
                     text: `Calibração de ${label} expirou a ${formatDate(new Date(row.validUntil))}`,
                 });
             }
@@ -134,8 +149,64 @@ export default async function DashboardPage() {
                   }
                 : null,
             attention,
+            experimentProjects: experimentProjects.filter((p) => p.devices.some((d) => d.id === device.id)),
         };
     });
+
+    // One band per active run, with its recorded series since the run began. A
+    // failed InfluxDB read leaves that reactor's chart live-only rather than
+    // taking the dashboard down with it.
+    const runBands: RunBandProps[] = await Promise.all(
+        activeRuns.map(async (run) => {
+            const settings = (run.settings ?? {}) as { dbInterval?: number; devices?: Record<string, Record<string, number>> };
+            const window = experimentQueryWindow(run);
+            const runDevices = devices.filter((d) => run.devices.some((rd) => rd.id === d.id));
+            const reactors = await Promise.all(
+                runDevices.map(async (device) => {
+                    let telemetry: SensorReading[] = [];
+                    if (window) {
+                        try {
+                            telemetry = await getDeviceTelemetry(device.serialNumber, window.start, window.end);
+                        } catch (error) {
+                            console.error(`[dashboard] InfluxDB read failed for ${device.serialNumber}:`, error);
+                        }
+                    }
+                    // settings.devices is flattened to {phMin, phMax, ...} for the edge
+                    // worker - see createExperimentAction. Fold it back per channel.
+                    const limits: Record<string, { min?: number; max?: number }> = {};
+                    for (const [key, value] of Object.entries(settings.devices?.[device.serialNumber] ?? {})) {
+                        const match = /^(.*)(Min|Max)$/.exec(key);
+                        if (!match) continue;
+                        (limits[match[1]] ??= {})[match[2] === "Min" ? "min" : "max"] = value;
+                    }
+                    return {
+                        id: device.id,
+                        name: device.name,
+                        serialNumber: device.serialNumber,
+                        sensors: ((device.config ?? {}) as { sensors?: string[] }).sensors ?? [],
+                        calibrated: calibratedMetrics(device.calibrationConfig),
+                        limits,
+                        telemetry,
+                    };
+                })
+            );
+            return {
+                run: {
+                    id: run.id,
+                    projectId: run.projectId,
+                    projectName: run.project.name,
+                    name: run.name,
+                    status: run.status as "RUNNING" | "PAUSED",
+                    accumulatedSeconds: run.accumulatedSeconds,
+                    lastRunAt: run.lastRunAt?.toISOString() ?? null,
+                    startDate: run.startDate.toISOString(),
+                    dbInterval: settings.dbInterval ?? 60,
+                    openAlerts: openRunAlerts.find((a) => a.experimentId === run.id)?._count ?? 0,
+                },
+                reactors,
+            };
+        })
+    );
 
     const openAlertsByProject = Object.fromEntries(alertCounts.map((a) => [a.projectId, a._count]));
 
@@ -147,7 +218,14 @@ export default async function DashboardPage() {
             key: `${row.deviceId}-${row.metric}`,
             deviceId: row.deviceId,
             deviceName: row.deviceName ?? row.serialNumber,
+            serialNumber: row.serialNumber,
+            metric: row.metric,
             channel: metricLabel(row.metric),
+            lockedReason: activeRuns.some(
+                (r) => r.status === ExperimentStatus.RUNNING && r.devices.some((d) => d.id === row.deviceId)
+            )
+                ? CALIBRATION_LOCKED
+                : undefined,
             calibrated: row.calibratedAt !== null,
             validUntil: row.validUntil ? new Date(row.validUntil) : null,
         }))
@@ -156,7 +234,17 @@ export default async function DashboardPage() {
     const calibrationsDue = calibrationSchedule.filter((row) => dueRank(row) < dueBy).length;
 
     return (
-        <AppShell title="Dashboard">
+        <AppShell
+            title="Dashboard"
+            actions={
+                <NewExperimentDialog projects={experimentProjects}>
+                    <Button size="sm" aria-label="Nova experiência">
+                        <Plus className="size-4" aria-hidden />
+                        <span className="hidden sm:inline">Nova experiência</span>
+                    </Button>
+                </NewExperimentDialog>
+            }
+        >
             <div className="mx-auto max-w-[1600px] space-y-4">
                 <StatusStrip
                     devices={devices.map((d) => ({ serialNumber: d.serialNumber, status: d.status }))}
@@ -164,6 +252,10 @@ export default async function DashboardPage() {
                     openIncidents={openIncidentCount}
                     calibrationsDue={calibrationsDue}
                 />
+
+                {runBands.map((band) => (
+                    <RunBand key={band.run.id} {...band} />
+                ))}
 
                 {panels.length === 0 ? (
                     <Card>
@@ -225,6 +317,14 @@ export default async function DashboardPage() {
                         }))}
                     />
                     <RecentExperimentsPanel
+                        newExperiment={
+                            <NewExperimentDialog projects={experimentProjects}>
+                                <Button variant="outline" size="sm">
+                                    <Plus className="size-4" aria-hidden />
+                                    Nova experiência
+                                </Button>
+                            </NewExperimentDialog>
+                        }
                         experiments={recentExperiments.map((e) => ({
                             id: e.id,
                             projectId: e.projectId,

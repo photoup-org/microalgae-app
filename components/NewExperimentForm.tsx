@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { createExperimentAction } from "@/actions/experiments";
@@ -12,22 +12,30 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Card, CardContent } from "@/components/ui/card";
-
-interface DeviceOption {
-    id: string;
-    name: string | null;
-    serialNumber: string;
-    status: string;
-    isAllocated: boolean;
-    sensors: string[];
-}
+import { cn } from "@/lib/utils";
+import type { ExperimentDeviceOption } from "@/lib/experiment-project-options";
 
 type Limits = Record<string, Record<string, { min?: number; max?: number }>>;
 
-export function NewExperimentForm({ projectId, devices }: { projectId: string; devices: DeviceOption[] }) {
+export function NewExperimentForm({
+    projectId,
+    devices,
+    initialDeviceIds = [],
+    onDirtyChange,
+    inDialog = false,
+}: {
+    projectId: string;
+    devices: ExperimentDeviceOption[];
+    /** Reactors ticked on open, e.g. when started from that reactor's dashboard panel. */
+    initialDeviceIds?: string[];
+    /** Lets a dialog ask before discarding what was typed. */
+    onDirtyChange?: (dirty: boolean) => void;
+    /** Drops the page width cap and pins the submit button to the bottom of the dialog's scroll area. */
+    inDialog?: boolean;
+}) {
     const [name, setName] = useState("");
     const [startDate, setStartDate] = useState(() => new Date().toISOString().slice(0, 16));
-    const [deviceIds, setDeviceIds] = useState<string[]>([]);
+    const [deviceIds, setDeviceIds] = useState<string[]>(initialDeviceIds);
     const [dbInterval, setDbInterval] = useState(60);
     const [limits, setLimits] = useState<Limits>({});
     const [pending, startTransition] = useTransition();
@@ -36,6 +44,9 @@ export function NewExperimentForm({ projectId, devices }: { projectId: string; d
     const liveStatus = useMqttStore((s) => s.deviceStatus);
     /** Without this, a broken WS link leaves liveStatus empty forever and every device silently reads as available. */
     const isConnected = useMqttStore((s) => s.isConnected);
+
+    const dirty = name.trim() !== "" || dbInterval !== 60 || Object.keys(limits).length > 0 || deviceIds.join() !== initialDeviceIds.join();
+    useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
 
     function toggle(id: string) {
         setDeviceIds((cur) => (cur.includes(id) ? cur.filter((d) => d !== id) : [...cur, id]));
@@ -72,7 +83,7 @@ export function NewExperimentForm({ projectId, devices }: { projectId: string; d
     }
 
     return (
-        <div className="max-w-xl space-y-6">
+        <div className={cn("space-y-6", !inDialog && "max-w-xl")}>
             <div className="space-y-1.5">
                 <Label htmlFor="exp-name">Nome</Label>
                 <Input id="exp-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Ensaio 1" />
@@ -177,9 +188,11 @@ export function NewExperimentForm({ projectId, devices }: { projectId: string; d
                 </p>
             </fieldset>
 
-            <Button onClick={submit} disabled={pending || !name.trim() || deviceIds.length === 0 || !Number.isInteger(dbInterval) || dbInterval < 5 || dbInterval > 3600}>
-                {pending ? "A criar…" : "Criar experiência"}
-            </Button>
+            <div className={cn(inDialog && "sticky bottom-0 flex justify-end border-t border-border bg-popover pt-3")}>
+                <Button onClick={submit} disabled={pending || !name.trim() || deviceIds.length === 0 || !Number.isInteger(dbInterval) || dbInterval < 5 || dbInterval > 3600}>
+                    {pending ? "A criar…" : "Criar experiência"}
+                </Button>
+            </div>
         </div>
     );
 }

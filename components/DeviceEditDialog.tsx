@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { Pencil, TriangleAlert } from "lucide-react";
 import { updateDeviceAction } from "@/actions/devices";
 import { REACTOR_SCHEMA, unmetRequirements } from "@/lib/reactor-schema";
+import { useDiscardGuard } from "@/hooks/useDiscardGuard";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -38,6 +39,21 @@ export function DeviceEditDialog({ deviceId, initialName, initialDescription, in
     const unmet = unmetRequirements(sensors);
     const hasUnmet = Object.keys(unmet).length > 0;
 
+    const dirty =
+        name !== initialName ||
+        description !== initialDescription ||
+        sensors.length !== initialSensors.length ||
+        sensors.some((key) => !initialSensors.includes(key));
+    const guard = useDiscardGuard({
+        dirty,
+        setOpen,
+        onDiscard: () => {
+            setName(initialName);
+            setDescription(initialDescription);
+            setSensors(initialSensors);
+        },
+    });
+
     function toggle(key: string) {
         setSensors((cur) => (cur.includes(key) ? cur.filter((k) => k !== key) : [...cur, key]));
     }
@@ -56,14 +72,14 @@ export function DeviceEditDialog({ deviceId, initialName, initialDescription, in
     }
 
     return (
-        <Dialog open={open} onOpenChange={setOpen}>
+        <Dialog open={open} onOpenChange={guard.onOpenChange}>
             <DialogTrigger asChild>
                 <Button variant="outline" size="sm">
                     <Pencil className="size-4" aria-hidden />
                     Editar
                 </Button>
             </DialogTrigger>
-            <DialogContent>
+            <DialogContent onInteractOutside={guard.onInteractOutside}>
                 <DialogHeader>
                     <DialogTitle>Editar dispositivo</DialogTitle>
                 </DialogHeader>
@@ -119,12 +135,13 @@ export function DeviceEditDialog({ deviceId, initialName, initialDescription, in
                 </div>
 
                 <DialogFooter>
-                    <Button variant="ghost" onClick={() => setOpen(false)} disabled={pending}>Cancelar</Button>
+                    <Button variant="ghost" onClick={() => guard.onOpenChange(false)} disabled={pending}>Cancelar</Button>
                     <Button onClick={save} disabled={pending || hasUnmet || !name.trim()}>
                         {pending ? "A guardar…" : "Guardar"}
                     </Button>
                 </DialogFooter>
             </DialogContent>
+            {guard.confirm}
         </Dialog>
     );
 }

@@ -18,9 +18,11 @@ interface AppShellProps {
     /** Renders in the topbar instead of the page body. Omit to leave the topbar title-less. */
     title?: string;
     eyebrow?: string;
+    /** Page-level actions, rendered in the topbar beside the global ones. */
+    actions?: React.ReactNode;
 }
 
-export async function AppShell({ children, title, eyebrow }: AppShellProps) {
+export async function AppShell({ children, title, eyebrow, actions }: AppShellProps) {
     const [alertCount, user] = await Promise.all([
         prisma.systemLog.count({
             // Unacknowledged only. Counting every WARN+ ever written left the dot
@@ -63,6 +65,7 @@ export async function AppShell({ children, title, eyebrow }: AppShellProps) {
                         </div>
                     )}
                     <div className="flex-1" />
+                    {actions}
                     <Button variant="ghost" size="icon" asChild aria-label="Novo projeto">
                         <Link href="/projects?new=1">
                             <Plus className="size-4" aria-hidden />

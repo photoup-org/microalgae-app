@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
-import { prisma } from "@/lib/core/prisma";
+import { getExperimentProjectOptions } from "@/lib/experiment-project-options";
 import { AppShell } from "@/components/AppShell";
 import { NewExperimentForm } from "@/components/NewExperimentForm";
 
@@ -10,24 +10,8 @@ export const dynamic = "force-dynamic";
 export default async function NewExperimentPage({ params }: PageProps<"/projects/[id]/experiments/new">) {
     const { id } = await params;
 
-    const project = await prisma.project.findFirst({
-        where: { id, departmentId: process.env.DEPARTMENT_ID },
-        include: {
-            devices: {
-                include: { experiments: { where: { status: { in: ["PLANNED", "RUNNING", "PAUSED"] } } } },
-            },
-        },
-    });
+    const [project] = await getExperimentProjectOptions(id);
     if (!project) notFound();
-
-    const devices = project.devices.map((d) => ({
-        id: d.id,
-        name: d.name,
-        serialNumber: d.serialNumber,
-        status: d.status,
-        isAllocated: d.experiments.length > 0,
-        sensors: ((d.config as { sensors?: string[] } | null)?.sensors) ?? [],
-    }));
 
     return (
         <AppShell>
@@ -38,7 +22,7 @@ export default async function NewExperimentPage({ params }: PageProps<"/projects
 
             <h1 className="mb-6 text-2xl font-semibold tracking-tight">Nova experiência</h1>
 
-            <NewExperimentForm projectId={project.id} devices={devices} />
+            <NewExperimentForm projectId={project.id} devices={project.devices} />
         </AppShell>
     );
 }

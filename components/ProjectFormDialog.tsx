@@ -8,6 +8,7 @@ import { createProjectAction, updateProjectAction } from "@/actions/projects";
 import { setValveControlAction } from "@/actions/devices";
 import { ValveControlForm, DEFAULT_CONTROL, type ValveControl } from "@/components/ValvePanel";
 import { deriveLinearPhApprox } from "@/lib/calibration-approx";
+import { useDiscardGuard } from "@/hooks/useDiscardGuard";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -120,14 +121,27 @@ export function ProjectFormDialog({ assignableDevices, project, defaultOpen, ope
     const selectedDevices = assignableDevices.filter((d) => deviceIds.includes(d.id));
     const canAdvance = step === 0 ? name.trim().length > 0 : true;
 
+    const initialDeviceIds = project?.deviceIds ?? [];
+    const dirty =
+        name !== (project?.name ?? "") ||
+        description !== (project?.description ?? "") ||
+        deviceIds.length !== initialDeviceIds.length ||
+        deviceIds.some((id) => !initialDeviceIds.includes(id)) ||
+        Object.keys(valveControls).length > 0;
+    const guard = useDiscardGuard({
+        dirty,
+        setOpen,
+        onDiscard: () => {
+            setStep(0);
+            setValveControls({});
+            setName(project?.name ?? "");
+            setDescription(project?.description ?? "");
+            setDeviceIds(project?.deviceIds ?? []);
+        },
+    });
+
     return (
-        <Dialog
-            open={open}
-            onOpenChange={(next) => {
-                setOpen(next);
-                if (!next) setStep(0);
-            }}
-        >
+        <Dialog open={open} onOpenChange={guard.onOpenChange}>
             {!isControlled && (
                 <DialogTrigger asChild>
                     {project ? (
@@ -143,7 +157,7 @@ export function ProjectFormDialog({ assignableDevices, project, defaultOpen, ope
                     )}
                 </DialogTrigger>
             )}
-            <DialogContent>
+            <DialogContent onInteractOutside={guard.onInteractOutside}>
                 <DialogHeader>
                     <DialogTitle>{project ? "Editar projeto" : "Novo projeto"}</DialogTitle>
                 </DialogHeader>
@@ -180,7 +194,9 @@ export function ProjectFormDialog({ assignableDevices, project, defaultOpen, ope
                     })}
                 </div>
 
-                <div className="space-y-4 py-2">
+                {/* Fixed height: steps differ in length, and a dialog that resizes under the
+                    pointer moves its own buttons out from under the next click. */}
+                <div className="-mx-1 h-[min(22rem,55vh)] space-y-4 overflow-y-auto px-1 py-2">
                     {step === 0 && (
                         <div className="space-y-4">
                             <div className="space-y-1.5">
@@ -325,6 +341,7 @@ export function ProjectFormDialog({ assignableDevices, project, defaultOpen, ope
                     )}
                 </DialogFooter>
             </DialogContent>
+            {guard.confirm}
         </Dialog>
     );
 }

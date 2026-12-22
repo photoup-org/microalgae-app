@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { SlidersHorizontal, TriangleAlert, CircleCheck } from "lucide-react";
 import { CalibrationWizard } from "@/components/CalibrationWizard";
@@ -59,11 +60,18 @@ export function CalibrationTable({
 
     return (
         <Card>
-            <CardHeader>
+            <CardHeader className="flex items-center justify-between gap-2">
                 <CardTitle className="flex items-center gap-2 text-base">
                     <SlidersHorizontal className="size-4 text-brand" aria-hidden />
                     Calibração
                 </CardTitle>
+                {/* One device per table when the reactor column is hidden, so land on it. */}
+                <Link
+                    href={!showDevice && rows[0] ? `/calibrations#${rows[0].deviceId}` : "/calibrations"}
+                    className="text-xs font-medium text-primary hover:underline"
+                >
+                    Ver e editar
+                </Link>
             </CardHeader>
             <CardContent>
                 {rows.length === 0 ? (

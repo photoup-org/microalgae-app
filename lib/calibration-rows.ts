@@ -1,6 +1,7 @@
 import "server-only";
 import { prisma } from "@/lib/core/prisma";
 import { REACTOR_CALIBRATION } from "@/lib/calibration-config";
+import { findActiveRecord } from "@/lib/calibration-transform";
 import type { CalibrationRow } from "@/components/CalibrationTable";
 
 interface DeviceForCalibration {
@@ -8,11 +9,12 @@ interface DeviceForCalibration {
     name: string | null;
     serialNumber: string;
     config: unknown;
+    calibrationConfig: unknown;
 }
 
 /**
- * One row per (device, calibratable channel), carrying that channel's own latest
- * CalibrationRecord.
+ * One row per (device, calibratable channel), carrying the CalibrationRecord that
+ * channel is using - usually its latest, unless an older one was made active again.
  *
  * Channels are enumerated from REACTOR_CALIBRATION rather than from the records,
  * so a probe that has never been calibrated still gets a row to flag - the whole
@@ -24,19 +26,12 @@ interface DeviceForCalibration {
 export async function getCalibrationRows(devices: DeviceForCalibration[]): Promise<CalibrationRow[]> {
     if (devices.length === 0) return [];
 
-    // Newest first, so the first record seen for a (device, metric) pair wins.
+    // Newest first, as findActiveRecord expects.
     const records = await prisma.calibrationRecord.findMany({
         where: { deviceId: { in: devices.map((d) => d.id) } },
         orderBy: { calibratedAt: "desc" },
-        select: { deviceId: true, metric: true, calibratedAt: true, validUntil: true, performedBy: true },
+        select: { deviceId: true, metric: true, calibratedAt: true, validUntil: true, performedBy: true, newConfig: true },
     });
-
-    const latest = new Map<string, (typeof records)[number]>();
-    for (const record of records) {
-        if (!record.metric) continue;
-        const key = `${record.deviceId}-${record.metric}`;
-        if (!latest.has(key)) latest.set(key, record);
-    }
 
     const rows: CalibrationRow[] = [];
     for (const device of devices) {
@@ -46,7 +41,10 @@ export async function getCalibrationRows(devices: DeviceForCalibration[]): Promi
         );
 
         for (const metric of calibratable) {
-            const record = latest.get(`${device.id}-${metric}`);
+            const record = findActiveRecord(
+                records.filter((r) => r.deviceId === device.id && r.metric === metric),
+                ((device.calibrationConfig ?? {}) as Record<string, unknown>)[metric]
+            );
             rows.push({
                 deviceId: device.id,
                 deviceName: device.name,

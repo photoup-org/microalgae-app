@@ -88,7 +88,7 @@ export function CalibrationPanel({
 }) {
     return (
         <Card className="h-full">
-            <PanelHeader title="Calibrações" href="/devices" linkText="Reatores" />
+            <PanelHeader title="Calibrações" href="/calibrations" linkText="Ver todas" />
             <CardContent className="space-y-1">
                 {rows.length === 0 ? (
                     <p className="text-sm text-muted-foreground">Nenhum sensor calibrável.</p>
